@@ -7,6 +7,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/list"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+
+	"github.com/SAP/terraform-provider-btp-services/btpservices/provider/credstore/keyrings"
 )
 
 // ServicePackage wires all Credential Store resources and data sources into the provider.
@@ -16,7 +18,7 @@ func (s ServicePackage) Resources(_ context.Context) []func() resource.Resource 
 	return []func() resource.Resource{
 		NewPasswordResource,
 		NewKeyResource,
-		NewKeyringResource,
+		keyrings.NewKeyringResource,
 	}
 }
 
@@ -24,10 +26,10 @@ func (s ServicePackage) DataSources(_ context.Context) []func() datasource.DataS
 	return []func() datasource.DataSource{
 		NewPasswordDataSource,
 		NewKeyDataSource,
-		NewKeyringDataSource,
+		keyrings.NewKeyringDataSource,
 		NewPasswordsDataSource,
 		NewKeysDataSource,
-		NewKeyringsDataSource,
+		keyrings.NewKeyringsDataSource,
 	}
 }
 
