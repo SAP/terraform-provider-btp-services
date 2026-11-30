@@ -61,3 +61,7 @@ examples/resources/**/*.tf
 *.env
 
 .claude
+
+# Local Terraform test configurations (contain real credentials)
+credstore-terraform-test/
+cicd-terraform-test/

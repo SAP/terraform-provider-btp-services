@@ -5,6 +5,7 @@ package shared
 import (
 	cicdclient "github.com/SAP/terraform-provider-btp-services/internal/cicd/client"
 	ctmsclient "github.com/SAP/terraform-provider-btp-services/internal/ctms/client"
+	credstoreclient "github.com/SAP/terraform-provider-btp-services/internal/credstore/client"
 )
 
 // ProviderClients is stored as ProviderData after provider Configure().
@@ -15,6 +16,7 @@ type ProviderClients struct {
 	Cicd      *cicdclient.CicdClientFacade
 	Ctms      *ctmsclient.CtmsClientFacade
 	CtmsScope CtmsScope
+	Credstore *credstoreclient.CredstoreClientFacade
 }
 
 // CtmsScope records the service endpoint used in resource identities.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/action"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -14,9 +15,12 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/SAP/terraform-provider-btp-services/btpservices/provider/cicd"
 	"github.com/SAP/terraform-provider-btp-services/btpservices/provider/ctms"
+	credstore "github.com/SAP/terraform-provider-btp-services/btpservices/provider/credstore"
+	credstoreclient "github.com/SAP/terraform-provider-btp-services/internal/credstore/client"
 	"github.com/SAP/terraform-provider-btp-services/internal/shared"
 	"github.com/SAP/terraform-provider-btp-services/internal/version"
 )
@@ -40,8 +44,42 @@ type btpServicesProvider struct {
 }
 
 type providerModel struct {
-	Cicd *cicdProviderModel `tfsdk:"cicd"`
-	Ctms *ctmsProviderModel `tfsdk:"ctms"`
+	Cicd      *cicdProviderModel      `tfsdk:"cicd"`
+	Ctms      *ctmsProviderModel      `tfsdk:"ctms"`
+	Credstore *credstoreProviderModel `tfsdk:"credstore"`
+}
+
+type credstoreProviderModel struct {
+	BaseURL   types.String                 `tfsdk:"base_url"`
+	Namespace types.String                 `tfsdk:"namespace"`
+	Timeout   types.Int64                  `tfsdk:"timeout"`
+	BasicAuth *credstoreBasicAuthModel     `tfsdk:"basic_auth"`
+	MtlsAuth  *credstoreMtlsAuthModel      `tfsdk:"mtls_auth"`
+	OAuthMtls *credstoreOAuthMtlsAuthModel `tfsdk:"oauth_mtls_auth"`
+	OAuthKey  *credstoreOAuthKeyAuthModel  `tfsdk:"oauth_key_auth"`
+}
+
+type credstoreBasicAuthModel struct {
+	Username types.String `tfsdk:"username"`
+	Password types.String `tfsdk:"password"`
+}
+
+type credstoreMtlsAuthModel struct {
+	Certificate types.String `tfsdk:"certificate"`
+	PrivateKey  types.String `tfsdk:"private_key"`
+}
+
+type credstoreOAuthMtlsAuthModel struct {
+	TokenURL    types.String `tfsdk:"token_url"`
+	ClientID    types.String `tfsdk:"client_id"`
+	Certificate types.String `tfsdk:"certificate"`
+	PrivateKey  types.String `tfsdk:"private_key"`
+}
+
+type credstoreOAuthKeyAuthModel struct {
+	TokenURL   types.String `tfsdk:"token_url"`
+	ClientID   types.String `tfsdk:"client_id"`
+	PrivateKey types.String `tfsdk:"private_key"`
 }
 
 func (p *btpServicesProvider) Metadata(_ context.Context, _ provider.MetadataRequest, resp *provider.MetadataResponse) {
@@ -52,8 +90,98 @@ func (p *btpServicesProvider) Schema(_ context.Context, _ provider.SchemaRequest
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Manages resources across SAP Business Technology Platform services.",
 		Blocks: map[string]schema.Block{
-			"ctms": ctmsProviderBlock(),
-			"cicd": cicdProviderBlock(),
+			"ctms":      ctmsProviderBlock(),
+			"cicd":      cicdProviderBlock(),
+			"credstore": schema.SingleNestedBlock{
+				MarkdownDescription: "Configuration for the SAP BTP Credential Store service.\n\n" +
+					"Credentials come from a service key on a Credential Store instance. " +
+					"Configure exactly one of the auth sub-blocks: `basic_auth`, `mtls_auth`, `oauth_mtls_auth`, or `oauth_key_auth`.\n\n" +
+					"Env vars: `BTP_CREDSTORE_URL`, `BTP_CREDSTORE_NAMESPACE`.",
+				Attributes: map[string]schema.Attribute{
+					"base_url": schema.StringAttribute{
+						MarkdownDescription: "The Credential Store base URL. Maps to the `url` field in the service key JSON. Env: `BTP_CREDSTORE_URL`.",
+						Optional:            true,
+					},
+					"namespace": schema.StringAttribute{
+						MarkdownDescription: "The namespace to use for all credential operations. Env: `BTP_CREDSTORE_NAMESPACE`.",
+						Optional:            true,
+					},
+					"timeout": schema.Int64Attribute{
+						MarkdownDescription: "HTTP request timeout in seconds. Defaults to 60.",
+						Optional:            true,
+					},
+				},
+				Blocks: map[string]schema.Block{
+					"basic_auth": schema.SingleNestedBlock{
+						MarkdownDescription: "Basic authentication (username + password).",
+						Attributes: map[string]schema.Attribute{
+							"username": schema.StringAttribute{
+								MarkdownDescription: "Basic auth username. Env: `BTP_CREDSTORE_USERNAME`.",
+								Optional:            true,
+							},
+							"password": schema.StringAttribute{
+								MarkdownDescription: "Basic auth password. Env: `BTP_CREDSTORE_PASSWORD`.",
+								Optional:            true,
+								Sensitive:           true,
+							},
+						},
+					},
+					"mtls_auth": schema.SingleNestedBlock{
+						MarkdownDescription: "Mutual TLS authentication using a client certificate and private key.",
+						Attributes: map[string]schema.Attribute{
+							"certificate": schema.StringAttribute{
+								MarkdownDescription: "PEM-encoded client certificate. Maps to the `certificate` field in the service key JSON. Env: `BTP_CREDSTORE_CERTIFICATE`.",
+								Optional:            true,
+							},
+							"private_key": schema.StringAttribute{
+								MarkdownDescription: "PEM-encoded private key. Maps to the `key` field in the service key JSON. Env: `BTP_CREDSTORE_PRIVATE_KEY`.",
+								Optional:            true,
+								Sensitive:           true,
+							},
+						},
+					},
+					"oauth_mtls_auth": schema.SingleNestedBlock{
+						MarkdownDescription: "OAuth2 client credentials flow authenticated via mTLS.",
+						Attributes: map[string]schema.Attribute{
+							"token_url": schema.StringAttribute{
+								MarkdownDescription: "OAuth2 token endpoint URL. Env: `BTP_CREDSTORE_TOKEN_URL`.",
+								Optional:            true,
+							},
+							"client_id": schema.StringAttribute{
+								MarkdownDescription: "OAuth2 client ID. Env: `BTP_CREDSTORE_CLIENT_ID`.",
+								Optional:            true,
+							},
+							"certificate": schema.StringAttribute{
+								MarkdownDescription: "PEM-encoded client certificate for mTLS token exchange. Env: `BTP_CREDSTORE_CERTIFICATE`.",
+								Optional:            true,
+							},
+							"private_key": schema.StringAttribute{
+								MarkdownDescription: "PEM-encoded private key for mTLS token exchange. Env: `BTP_CREDSTORE_PRIVATE_KEY`.",
+								Optional:            true,
+								Sensitive:           true,
+							},
+						},
+					},
+					"oauth_key_auth": schema.SingleNestedBlock{
+						MarkdownDescription: "OAuth2 client credentials flow using a signed JWT assertion (RFC 7523).",
+						Attributes: map[string]schema.Attribute{
+							"token_url": schema.StringAttribute{
+								MarkdownDescription: "OAuth2 token endpoint URL. Env: `BTP_CREDSTORE_TOKEN_URL`.",
+								Optional:            true,
+							},
+							"client_id": schema.StringAttribute{
+								MarkdownDescription: "OAuth2 client ID. Env: `BTP_CREDSTORE_CLIENT_ID`.",
+								Optional:            true,
+							},
+							"private_key": schema.StringAttribute{
+								MarkdownDescription: "PEM-encoded private key used to sign the JWT assertion. Env: `BTP_CREDSTORE_PRIVATE_KEY`.",
+								Optional:            true,
+								Sensitive:           true,
+							},
+						},
+					},
+				},
+			},
 		},
 	}
 }
@@ -89,6 +217,48 @@ func (p *btpServicesProvider) Configure(ctx context.Context, req provider.Config
 		}
 	}
 
+	if data.Credstore != nil {
+		authCfg := credstoreclient.AuthConfig{}
+		switch {
+		case data.Credstore.BasicAuth != nil:
+			authCfg.Type = credstoreclient.AuthTypeBasic
+			authCfg.Username = resolveString(data.Credstore.BasicAuth.Username, "BTP_CREDSTORE_USERNAME")
+			authCfg.Password = resolveString(data.Credstore.BasicAuth.Password, "BTP_CREDSTORE_PASSWORD")
+		case data.Credstore.MtlsAuth != nil:
+			authCfg.Type = credstoreclient.AuthTypeMTLS
+			authCfg.Certificate = resolveString(data.Credstore.MtlsAuth.Certificate, "BTP_CREDSTORE_CERTIFICATE")
+			authCfg.PrivateKey = resolveString(data.Credstore.MtlsAuth.PrivateKey, "BTP_CREDSTORE_PRIVATE_KEY")
+		case data.Credstore.OAuthMtls != nil:
+			authCfg.Type = credstoreclient.AuthTypeOAuthMTLS
+			authCfg.TokenURL = resolveString(data.Credstore.OAuthMtls.TokenURL, "BTP_CREDSTORE_TOKEN_URL")
+			authCfg.ClientID = resolveString(data.Credstore.OAuthMtls.ClientID, "BTP_CREDSTORE_CLIENT_ID")
+			authCfg.Certificate = resolveString(data.Credstore.OAuthMtls.Certificate, "BTP_CREDSTORE_CERTIFICATE")
+			authCfg.PrivateKey = resolveString(data.Credstore.OAuthMtls.PrivateKey, "BTP_CREDSTORE_PRIVATE_KEY")
+		case data.Credstore.OAuthKey != nil:
+			authCfg.Type = credstoreclient.AuthTypeOAuthKey
+			authCfg.TokenURL = resolveString(data.Credstore.OAuthKey.TokenURL, "BTP_CREDSTORE_TOKEN_URL")
+			authCfg.ClientID = resolveString(data.Credstore.OAuthKey.ClientID, "BTP_CREDSTORE_CLIENT_ID")
+			authCfg.PrivateKey = resolveString(data.Credstore.OAuthKey.PrivateKey, "BTP_CREDSTORE_PRIVATE_KEY")
+		}
+
+		credstoreCfg := credstoreclient.CredstoreClientConfig{
+			BaseURL:   resolveString(data.Credstore.BaseURL, "BTP_CREDSTORE_URL"),
+			Namespace: resolveString(data.Credstore.Namespace, "BTP_CREDSTORE_NAMESPACE"),
+			UserAgent: buildUserAgent(req.TerraformVersion),
+			Auth:      authCfg,
+		}
+		if !data.Credstore.Timeout.IsNull() && !data.Credstore.Timeout.IsUnknown() {
+			credstoreCfg.Timeout = time.Duration(data.Credstore.Timeout.ValueInt64()) * time.Second
+		}
+
+		credstoreClient, err := credstoreclient.NewCredstoreClientFacade(credstoreCfg)
+		if err != nil {
+			resp.Diagnostics.AddError("Failed to Initialize Credential Store Client", fmt.Sprintf("Could not build the Credential Store HTTP client: %s", err))
+			return
+		}
+		clients.Credstore = credstoreClient
+	}
+
 	resp.ResourceData = clients
 	resp.DataSourceData = clients
 	resp.ListResourceData = clients
@@ -111,6 +281,7 @@ func servicePackages() []interface {
 	}{
 		cicd.ServicePackage{},
 		ctms.ServicePackage{},
+		credstore.ServicePackage{},
 	}
 }
 
