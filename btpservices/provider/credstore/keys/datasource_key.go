@@ -1,4 +1,4 @@
-package credstoreprovider
+package keys
 
 import (
 	"context"
