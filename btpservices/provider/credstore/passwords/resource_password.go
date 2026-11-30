@@ -1,4 +1,4 @@
-package credstoreprovider
+package passwords
 
 import (
 	"context"
@@ -53,8 +53,9 @@ func (r *passwordResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Required:            true,
 			},
 			"value": schema.StringAttribute{
-				MarkdownDescription: "The password value. Stored in Terraform state as a sensitive value.",
+				MarkdownDescription: "The password value. Write-only: accepted on create/update but never stored in Terraform state. Requires Terraform 1.11+.",
 				Required:            true,
+				WriteOnly:           true,
 				Sensitive:           true,
 			},
 			"modified_at": schema.StringAttribute{
@@ -94,19 +95,21 @@ func (r *passwordResource) Create(ctx context.Context, req resource.CreateReques
 		return
 	}
 
+	// Write-only value is null in the plan; retrieve from config.
+	var config passwordResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	plan.Value = config.Value
+
 	result, err := r.cli.Passwords.Create(ctx, plan.toCreateRequest())
 	if err != nil {
 		resp.Diagnostics.AddError("Error Creating Password Credential", err.Error())
 		return
 	}
 
-	// API returns the value on create — preserve from plan if API response is empty.
-	state := passwordResourceValueFrom(*result)
-	if state.Value.ValueString() == "" {
-		state.Value = plan.Value
-	}
-
-	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, passwordResourceValueFrom(*result))...)
 }
 
 func (r *passwordResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -126,13 +129,8 @@ func (r *passwordResource) Read(ctx context.Context, req resource.ReadRequest, r
 		return
 	}
 
-	updated := passwordResourceValueFrom(*result)
-	// Preserve prior state value if API returns empty (e.g. value was not changed).
-	if updated.Value.ValueString() == "" {
-		updated.Value = state.Value
-	}
-
-	resp.Diagnostics.Append(resp.State.Set(ctx, updated)...)
+	// Write-only value is never in state — no preservation needed.
+	resp.Diagnostics.Append(resp.State.Set(ctx, passwordResourceValueFrom(*result))...)
 }
 
 func (r *passwordResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -142,18 +140,21 @@ func (r *passwordResource) Update(ctx context.Context, req resource.UpdateReques
 		return
 	}
 
+	// Write-only value is null in the plan; retrieve from config.
+	var config passwordResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	plan.Value = config.Value
+
 	result, err := r.cli.Passwords.Update(ctx, plan.toCreateRequest())
 	if err != nil {
 		resp.Diagnostics.AddError("Error Updating Password Credential", err.Error())
 		return
 	}
 
-	updated := passwordResourceValueFrom(*result)
-	if updated.Value.ValueString() == "" {
-		updated.Value = plan.Value
-	}
-
-	resp.Diagnostics.Append(resp.State.Set(ctx, updated)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, passwordResourceValueFrom(*result))...)
 }
 
 func (r *passwordResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

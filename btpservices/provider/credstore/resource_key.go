@@ -49,8 +49,9 @@ func (r *keyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				},
 			},
 			"value": schema.StringAttribute{
-				MarkdownDescription: "The key value as a base64 encoded string. Stored in Terraform state as a sensitive value.",
+				MarkdownDescription: "The key value as a base64 encoded string. Write-only: accepted on create/update but never stored in Terraform state. Requires Terraform 1.11+.",
 				Required:            true,
+				WriteOnly:           true,
 				Sensitive:           true,
 			},
 			"modified_at": schema.StringAttribute{
@@ -90,18 +91,21 @@ func (r *keyResource) Create(ctx context.Context, req resource.CreateRequest, re
 		return
 	}
 
+	// Write-only value is null in the plan; retrieve from config.
+	var config keyResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	plan.Value = config.Value
+
 	result, err := r.cli.Keys.Create(ctx, plan.toCreateRequest())
 	if err != nil {
 		resp.Diagnostics.AddError("Error Creating Key Credential", err.Error())
 		return
 	}
 
-	state := keyResourceValueFrom(*result)
-	if state.Value.ValueString() == "" {
-		state.Value = plan.Value
-	}
-
-	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, keyResourceValueFrom(*result))...)
 }
 
 func (r *keyResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -121,12 +125,8 @@ func (r *keyResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 		return
 	}
 
-	updated := keyResourceValueFrom(*result)
-	if updated.Value.ValueString() == "" {
-		updated.Value = state.Value
-	}
-
-	resp.Diagnostics.Append(resp.State.Set(ctx, updated)...)
+	// Write-only value is never in state — no preservation needed.
+	resp.Diagnostics.Append(resp.State.Set(ctx, keyResourceValueFrom(*result))...)
 }
 
 func (r *keyResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -136,18 +136,21 @@ func (r *keyResource) Update(ctx context.Context, req resource.UpdateRequest, re
 		return
 	}
 
+	// Write-only value is null in the plan; retrieve from config.
+	var config keyResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	plan.Value = config.Value
+
 	result, err := r.cli.Keys.Update(ctx, plan.toCreateRequest())
 	if err != nil {
 		resp.Diagnostics.AddError("Error Updating Key Credential", err.Error())
 		return
 	}
 
-	updated := keyResourceValueFrom(*result)
-	if updated.Value.ValueString() == "" {
-		updated.Value = plan.Value
-	}
-
-	resp.Diagnostics.Append(resp.State.Set(ctx, updated)...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, keyResourceValueFrom(*result))...)
 }
 
 func (r *keyResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
