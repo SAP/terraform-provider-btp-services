@@ -15,6 +15,7 @@ type passwordResourceModel struct {
 	Name       types.String `tfsdk:"name"`
 	Username   types.String `tfsdk:"username"`
 	Value      types.String `tfsdk:"value"`
+	Status     types.String `tfsdk:"status"`
 	ModifiedAt types.String `tfsdk:"modified_at"`
 }
 
@@ -24,6 +25,7 @@ func passwordResourceValueFrom(v credstoremodels.PasswordCredential) passwordRes
 		Name:       types.StringValue(v.Name),
 		Username:   types.StringValue(v.Username),
 		Value:      types.StringValue(v.Value),
+		Status:     types.StringValue(v.Status),
 		ModifiedAt: types.StringValue(v.ModifiedAt),
 	}
 }
@@ -33,13 +35,16 @@ func (m passwordResourceModel) toCreateRequest() credstoremodels.CreatePasswordR
 		Name:     m.Name.ValueString(),
 		Username: m.Username.ValueString(),
 		Value:    m.Value.ValueString(),
+		Status:   m.Status.ValueString(),
 	}
 }
 
+// passwordDSModel is used by the single-credential data source.
 type passwordDSModel struct {
 	Name       types.String `tfsdk:"name"`
 	Username   types.String `tfsdk:"username"`
 	Value      types.String `tfsdk:"value"`
+	Status     types.String `tfsdk:"status"`
 	ModifiedAt types.String `tfsdk:"modified_at"`
 }
 
@@ -48,6 +53,7 @@ func passwordDSValueFrom(v credstoremodels.PasswordCredential) passwordDSModel {
 		Name:       types.StringValue(v.Name),
 		Username:   types.StringValue(v.Username),
 		Value:      types.StringValue(v.Value),
+		Status:     types.StringValue(v.Status),
 		ModifiedAt: types.StringValue(v.ModifiedAt),
 	}
 }
@@ -62,7 +68,7 @@ var credstoreListItemType = types.ObjectType{
 	},
 }
 
-func credstoreListItemsFrom(_ context.Context, items []credstoremodels.CredentialListItem) (types.List, diag.Diagnostics) {
+func credstoreListItemsFrom(ctx context.Context, items []credstoremodels.CredentialListItem) (types.List, diag.Diagnostics) {
 	objs := make([]attr.Value, len(items))
 	for i, item := range items {
 		obj, diags := types.ObjectValue(

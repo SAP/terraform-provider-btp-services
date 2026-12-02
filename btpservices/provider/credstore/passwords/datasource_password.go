@@ -44,6 +44,10 @@ func (d *passwordDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 				Computed:            true,
 				Sensitive:           true,
 			},
+			"status": schema.StringAttribute{
+				MarkdownDescription: "Credential status: `\"enabled\"` or `\"disabled\"`.",
+				Computed:            true,
+			},
 			"modified_at": schema.StringAttribute{
 				MarkdownDescription: "Timestamp of the last modification.",
 				Computed:            true,
