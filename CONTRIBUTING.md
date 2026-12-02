@@ -48,6 +48,32 @@ The following rule governs code contributions:
 * Due to legal reasons, contributors will be asked to accept a Developer Certificate of Origin (DCO) when they create the first pull request to this project. This happens in an automated fashion during the submission process. SAP uses [the standard DCO text of the Linux Foundation](https://developercertificate.org/).
 * Contributions must follow our [guidelines on AI-generated code](https://github.com/SAP/.github/blob/main/CONTRIBUTING_USING_GENAI.md) in case you are using such tools.
 
+## Service contribution skills
+
+Repository skills live in [`.agents/skills/`](.agents/skills/). Start with
+[`btp-service-contribution`](.agents/skills/btp-service-contribution/SKILL.md)
+for the full workflow, or select the step you need:
+
+| Skill | Scope |
+| --- | --- |
+| [`btp-service-api`](.agents/skills/btp-service-api/SKILL.md) | OpenAPI models, entity facades, and the shared authentication flow |
+| [`btp-service-entities`](.agents/skills/btp-service-entities/SKILL.md) | Terraform entities, service configuration, provider registration, and unit tests |
+| [`btp-service-vcr`](.agents/skills/btp-service-vcr/SKILL.md) | Backend recordings, secret redaction, and credential-free replay |
+| [`btp-service-docs`](.agents/skills/btp-service-docs/SKILL.md) | Examples, generated docs, import/quickstart guides, and the issue dropdown |
+| [`btp-service-integration`](.agents/skills/btp-service-integration/SKILL.md) | Service integration samples, GitHub Actions, and fixture drift checks |
+
+These skills complement the Terraform provider implementation and testing skills;
+they do not replace them. They target Terraform 1.15 and later for new contributions,
+keep implementation and PRs focused on one resource and its related entities, and
+require clarification when specifications or repository evidence leave a detail
+unresolved. Existing services must retain their behavior.
+
+In an agent that supports named skills, start with `$btp-service-contribution`
+and provide the service name, OpenAPI sources, and the entity to implement.
+Each step can also be used independently. Examples, generated documentation,
+guides, and issue intake share one skill because they describe the same implemented
+behavior; a separate skill for each small edit would duplicate the completion work.
+
 ## Issues and Planning
 
 * We use GitHub issues to track bugs and enhancement requests.
