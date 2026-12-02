@@ -1,0 +1,99 @@
+package keyrings
+
+import (
+	"context"
+
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	credstoremodels "github.com/SAP/terraform-provider-btp-services/internal/credstore/models"
+)
+
+type keyringResourceModel struct {
+	ID              types.String `tfsdk:"id"`
+	Name            types.String `tfsdk:"name"`
+	Status          types.String `tfsdk:"status"`
+	Length          types.Int64  `tfsdk:"length"`
+	RotationPeriod  types.Int64  `tfsdk:"rotation_period"`
+	Exportable      types.Bool   `tfsdk:"exportable"`
+	ActiveVersionID types.Int64  `tfsdk:"active_version_id"`
+	ModifiedAt      types.String `tfsdk:"modified_at"`
+}
+
+func keyringResourceValueFrom(v credstoremodels.KeyringCredential) keyringResourceModel {
+	return keyringResourceModel{
+		ID:              types.StringValue(v.Name),
+		Name:            types.StringValue(v.Name),
+		Status:          types.StringValue(v.Status),
+		Length:          types.Int64Value(int64(v.Length)),
+		RotationPeriod:  types.Int64Value(int64(v.Rotation.Period)),
+		Exportable:      types.BoolValue(v.Exportable),
+		ActiveVersionID: types.Int64Value(int64(v.ActiveVersionID)),
+		ModifiedAt:      types.StringValue(v.ModifiedAt),
+	}
+}
+
+func (m keyringResourceModel) toCreateRequest() credstoremodels.CreateKeyringRequest {
+	req := credstoremodels.CreateKeyringRequest{
+		Name:       m.Name.ValueString(),
+		Status:     m.Status.ValueString(),
+		Length:     int(m.Length.ValueInt64()),
+		Exportable: m.Exportable.ValueBool(),
+	}
+	if !m.RotationPeriod.IsNull() && !m.RotationPeriod.IsUnknown() {
+		req.Rotation = &credstoremodels.KeyringRotationRequest{
+			Period: int(m.RotationPeriod.ValueInt64()),
+		}
+	}
+	return req
+}
+
+type keyringDSModel struct {
+	Name            types.String `tfsdk:"name"`
+	Status          types.String `tfsdk:"status"`
+	Length          types.Int64  `tfsdk:"length"`
+	RotationPeriod  types.Int64  `tfsdk:"rotation_period"`
+	Exportable      types.Bool   `tfsdk:"exportable"`
+	ActiveVersionID types.Int64  `tfsdk:"active_version_id"`
+	ModifiedAt      types.String `tfsdk:"modified_at"`
+}
+
+func keyringDSValueFrom(v credstoremodels.KeyringCredential) keyringDSModel {
+	return keyringDSModel{
+		Name:            types.StringValue(v.Name),
+		Status:          types.StringValue(v.Status),
+		Length:          types.Int64Value(int64(v.Length)),
+		RotationPeriod:  types.Int64Value(int64(v.Rotation.Period)),
+		Exportable:      types.BoolValue(v.Exportable),
+		ActiveVersionID: types.Int64Value(int64(v.ActiveVersionID)),
+		ModifiedAt:      types.StringValue(v.ModifiedAt),
+	}
+}
+
+type credstoreListDSModel struct {
+	Values types.List `tfsdk:"values"`
+}
+
+var credstoreListItemType = types.ObjectType{
+	AttrTypes: map[string]attr.Type{
+		"name": types.StringType,
+	},
+}
+
+func credstoreListItemsFrom(_ context.Context, items []credstoremodels.CredentialListItem) (types.List, diag.Diagnostics) {
+	objs := make([]attr.Value, len(items))
+	for i, item := range items {
+		obj, diags := types.ObjectValue(
+			credstoreListItemType.AttrTypes,
+			map[string]attr.Value{
+				"name": types.StringValue(item.Name),
+			},
+		)
+		if diags.HasError() {
+			return types.ListNull(credstoreListItemType), diags
+		}
+		objs[i] = obj
+	}
+	return types.ListValue(credstoreListItemType, objs)
+}
