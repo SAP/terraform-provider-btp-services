@@ -1,4 +1,4 @@
-package credstoreprovider
+package keys
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 
 	credstoreclient "github.com/SAP/terraform-provider-btp-services/internal/credstore/client"
@@ -52,6 +53,12 @@ func (r *keyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				MarkdownDescription: "The key value as a base64 encoded string. Stored in Terraform state as a sensitive value.",
 				Required:            true,
 				Sensitive:           true,
+			},
+			"status": schema.StringAttribute{
+				MarkdownDescription: "Credential status: `\"enabled\"` or `\"disabled\"`. Defaults to `\"enabled\"`.",
+				Optional:            true,
+				Computed:            true,
+				Default:             stringdefault.StaticString("enabled"),
 			},
 			"modified_at": schema.StringAttribute{
 				MarkdownDescription: "Timestamp of the last modification (set by the API).",
