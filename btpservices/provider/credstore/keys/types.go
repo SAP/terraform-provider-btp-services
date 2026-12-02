@@ -14,6 +14,7 @@ type keyResourceModel struct {
 	ID         types.String `tfsdk:"id"`
 	Name       types.String `tfsdk:"name"`
 	Value      types.String `tfsdk:"value"`
+	Status     types.String `tfsdk:"status"`
 	ModifiedAt types.String `tfsdk:"modified_at"`
 }
 
@@ -22,20 +23,24 @@ func keyResourceValueFrom(v credstoremodels.KeyCredential) keyResourceModel {
 		ID:         types.StringValue(v.Name),
 		Name:       types.StringValue(v.Name),
 		Value:      types.StringValue(v.Value),
+		Status:     types.StringValue(v.Status),
 		ModifiedAt: types.StringValue(v.ModifiedAt),
 	}
 }
 
 func (m keyResourceModel) toCreateRequest() credstoremodels.CreateKeyRequest {
 	return credstoremodels.CreateKeyRequest{
-		Name:  m.Name.ValueString(),
-		Value: m.Value.ValueString(),
+		Name:   m.Name.ValueString(),
+		Value:  m.Value.ValueString(),
+		Status: m.Status.ValueString(),
 	}
 }
 
+// keyDSModel is used by the single-credential data source.
 type keyDSModel struct {
 	Name       types.String `tfsdk:"name"`
 	Value      types.String `tfsdk:"value"`
+	Status     types.String `tfsdk:"status"`
 	ModifiedAt types.String `tfsdk:"modified_at"`
 }
 
@@ -43,6 +48,7 @@ func keyDSValueFrom(v credstoremodels.KeyCredential) keyDSModel {
 	return keyDSModel{
 		Name:       types.StringValue(v.Name),
 		Value:      types.StringValue(v.Value),
+		Status:     types.StringValue(v.Status),
 		ModifiedAt: types.StringValue(v.ModifiedAt),
 	}
 }
@@ -57,7 +63,7 @@ var credstoreListItemType = types.ObjectType{
 	},
 }
 
-func credstoreListItemsFrom(_ context.Context, items []credstoremodels.CredentialListItem) (types.List, diag.Diagnostics) {
+func credstoreListItemsFrom(ctx context.Context, items []credstoremodels.CredentialListItem) (types.List, diag.Diagnostics) {
 	objs := make([]attr.Value, len(items))
 	for i, item := range items {
 		obj, diags := types.ObjectValue(
