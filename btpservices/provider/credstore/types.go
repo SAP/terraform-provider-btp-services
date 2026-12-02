@@ -11,53 +11,6 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Password
-// ---------------------------------------------------------------------------
-
-type passwordResourceModel struct {
-	ID         types.String `tfsdk:"id"`
-	Name       types.String `tfsdk:"name"`
-	Username   types.String `tfsdk:"username"`
-	Value      types.String `tfsdk:"value"`
-	ModifiedAt types.String `tfsdk:"modified_at"`
-}
-
-func passwordResourceValueFrom(v credstoremodels.PasswordCredential) passwordResourceModel {
-	return passwordResourceModel{
-		ID:         types.StringValue(v.Name),
-		Name:       types.StringValue(v.Name),
-		Username:   types.StringValue(v.Username),
-		Value:      types.StringValue(v.Value),
-		ModifiedAt: types.StringValue(v.ModifiedAt),
-	}
-}
-
-func (m passwordResourceModel) toCreateRequest() credstoremodels.CreatePasswordRequest {
-	return credstoremodels.CreatePasswordRequest{
-		Name:     m.Name.ValueString(),
-		Username: m.Username.ValueString(),
-		Value:    m.Value.ValueString(),
-	}
-}
-
-// passwordDSModel is used by the single-credential data source.
-type passwordDSModel struct {
-	Name       types.String `tfsdk:"name"`
-	Username   types.String `tfsdk:"username"`
-	Value      types.String `tfsdk:"value"`
-	ModifiedAt types.String `tfsdk:"modified_at"`
-}
-
-func passwordDSValueFrom(v credstoremodels.PasswordCredential) passwordDSModel {
-	return passwordDSModel{
-		Name:       types.StringValue(v.Name),
-		Username:   types.StringValue(v.Username),
-		Value:      types.StringValue(v.Value),
-		ModifiedAt: types.StringValue(v.ModifiedAt),
-	}
-}
-
-// ---------------------------------------------------------------------------
 // Key
 // ---------------------------------------------------------------------------
 
@@ -84,7 +37,6 @@ func (m keyResourceModel) toCreateRequest() credstoremodels.CreateKeyRequest {
 	}
 }
 
-// keyDSModel is used by the single-credential data source.
 type keyDSModel struct {
 	Name       types.String `tfsdk:"name"`
 	Value      types.String `tfsdk:"value"`
@@ -142,7 +94,6 @@ func (m keyringResourceModel) toCreateRequest() credstoremodels.CreateKeyringReq
 	return req
 }
 
-// keyringDSModel is used by the single-credential data source.
 type keyringDSModel struct {
 	Name            types.String `tfsdk:"name"`
 	Status          types.String `tfsdk:"status"`
@@ -166,7 +117,7 @@ func keyringDSValueFrom(v credstoremodels.KeyringCredential) keyringDSModel {
 }
 
 // ---------------------------------------------------------------------------
-// List data source (shared by passwords, keys, keyrings)
+// List data source (shared by keys, keyrings — passwords now has its own)
 // ---------------------------------------------------------------------------
 
 type credstoreListDSModel struct {
