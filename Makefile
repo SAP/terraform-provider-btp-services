@@ -15,7 +15,7 @@ else
 endif
 
 lefthook:
-	@go install github.com/evilmartians/lefthook@latest
+	@go install github.com/evilmartians/lefthook@v1.13.6
 	lefthook install
 
 build:

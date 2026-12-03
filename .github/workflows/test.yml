@@ -19,6 +19,9 @@ on:
       - "*.md"
   workflow_dispatch:
   workflow_call:
+    secrets:
+      SONAR_TOKEN:
+        required: false
 
 # Testing only needs permissions to read the repository contents.
 permissions:
@@ -26,7 +29,7 @@ permissions:
 
 # Define the latest Terraform version to use for upload of coverage report
 env:
-  LATEST_TF_VERSION: 1.17.*
+  LATEST_TF_VERSION: "1.17.3"
 
 jobs:
   # Ensure project builds before running testing matrix
@@ -35,7 +38,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v6.2.0
         with:
           go-version-file: "go.mod"
@@ -47,7 +52,7 @@ jobs:
       - name: Run linters
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: latest
+          version: v2.15.0
           skip-cache: true
 
   generate:
@@ -55,7 +60,9 @@ jobs:
     name: Docu Generation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v6.2.0
         with:
           go-version-file: "go.mod"
@@ -71,7 +78,9 @@ jobs:
     name: Go Fix
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v6.2.0
         with:
           go-version-file: "go.mod"
@@ -87,8 +96,9 @@ jobs:
     name: CICD Fixture Drift Detection
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - run: .github/scripts/fixtureDriftDetect.sh btpservices/provider/cicd/fixtures/
 
@@ -97,8 +107,9 @@ jobs:
     name: CTMS Fixture Drift Detection
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - run: .github/scripts/fixtureDriftDetect.sh btpservices/provider/ctms/fixtures/
 
@@ -125,11 +136,13 @@ jobs:
         # '1.13.*' end of security support 29 Apr 2026
         # '1.14.*' end of security support 26 Aug 2026
         terraform:
-          - "1.15.*"
-          - "1.16.*"
-          - "1.17.*"
+          - "1.15.9"
+          - "1.16.7"
+          - "1.17.3"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v6.2.0
         with:
           go-version-file: "go.mod"
@@ -146,7 +159,7 @@ jobs:
         env:
           TF_ACC: "1"
       # For the latest version we also run coverage and use a dedicated action for a visual display of the test results
-      - uses: robherley/go-test-action@v1
+      - uses: robherley/go-test-action@2f859e0c8769d755d3174eecb9af8f64660827f3 # v1.1.0
         if: ${{ matrix.terraform == env.LATEST_TF_VERSION}}
         env:
           TF_ACC: "1"
@@ -154,7 +167,7 @@ jobs:
           testArguments: -v -cover -coverprofile=cover.out -timeout=1800s -parallel=4 ./...
 
       # Upload coverage report for latest Terraform version only to avoid naming issues in upload (see also https://github.com/actions/upload-artifact/tree/v4/?tab=readme-ov-file#breaking-changes)
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ matrix.terraform == env.LATEST_TF_VERSION}}
         with:
           name: coverage-report
@@ -168,10 +181,11 @@ jobs:
     environment:
       name: btp-services
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0 # Shallow clones should be disabled for better relevance of analysis
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-report
       - name: SonarCloud Scan
