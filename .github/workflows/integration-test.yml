@@ -5,15 +5,22 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
   CICD-integration-test:
     name: CICD Integration Test
     uses: ./.github/workflows/tf-cicd-integration-test.yml
-    secrets: inherit
+    secrets:
+      BTP_CICD_ENDPOINT: ${{ secrets.BTP_CICD_ENDPOINT }}
+      BTP_CICD_TOKEN_URL: ${{ secrets.BTP_CICD_TOKEN_URL }}
+      BTP_CICD_CLIENT_ID: ${{ secrets.BTP_CICD_CLIENT_ID }}
+      BTP_CICD_CLIENT_SECRET: ${{ secrets.BTP_CICD_CLIENT_SECRET }}
 
   CTMS-integration-test:
     name: CTMS Integration Test
     uses: ./.github/workflows/tf-ctms-integration-test.yml
-    secrets: inherit
+    secrets:
+      BTP_CTMS_ENDPOINT: ${{ secrets.BTP_CTMS_ENDPOINT }}
+      BTP_CTMS_TOKEN_URL: ${{ secrets.BTP_CTMS_TOKEN_URL }}
+      BTP_CTMS_CLIENT_ID: ${{ secrets.BTP_CTMS_CLIENT_ID }}
+      BTP_CTMS_CLIENT_SECRET: ${{ secrets.BTP_CTMS_CLIENT_SECRET }}
