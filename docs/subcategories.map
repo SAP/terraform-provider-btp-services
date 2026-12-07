@@ -3,3 +3,4 @@
 # Add one line per service when new services are added.
 cicd:SAP CICD service
 ctms:SAP Cloud Transport Management
+credstore:SAP BTP Credential Store
