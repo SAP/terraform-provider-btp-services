@@ -40,6 +40,11 @@ provider "btpservice" {
     client_id     = "your-ctms-client-id"
     client_secret = "your-ctms-client-secret"
   }
+
+  credstore {
+    namespace   = "terraform"
+    service_key = file("${path.module}/credstore-service-key.json")
+  }
 }
 ```
 
@@ -58,6 +63,11 @@ Before configuring this block you need:
 3. A service key on that instance — the JSON it returns maps to the attributes below. You can create one with the [`btp_subaccount_service_binding`](https://registry.terraform.io/providers/SAP/btp/latest/docs/resources/subaccount_service_binding) resource.
 
 See the Quick Start Guide for step-by-step instructions. (see [below for nested schema](#nestedblock--cicd))
+- `credstore` (Block, Optional) Configuration for the SAP BTP Credential Store service.
+
+Credentials come from a service key on a Credential Store instance. Configure exactly one of the auth sub-blocks: `basic_auth`, `mtls_auth`, `oauth_mtls_auth`, or `oauth_key_auth`.
+
+Env vars: `BTP_CREDSTORE_URL`, `BTP_CREDSTORE_NAMESPACE`. (see [below for nested schema](#nestedblock--credstore))
 - `ctms` (Block, Optional) Configuration for SAP Cloud Transport Management. Requires Terraform 1.14 or later. Configure this block (which may be empty when using environment variables) to enable CTMS. Each provider alias has its own client and landscape scope. (see [below for nested schema](#nestedblock--ctms))
 
 <a id="nestedblock--cicd"></a>
@@ -70,6 +80,59 @@ Optional:
 - `endpoint` (String) The CI/CD service base URL. Maps to the `api` field in the service key JSON. Env: `BTP_CICD_ENDPOINT`.
 - `timeout` (Number) Optional HTTP request timeout in seconds. Defaults to 60. This limits requests, not the overall Terraform resource operation.
 - `token_url` (String) The OAuth2 token endpoint. Construct by appending `/oauth/token` to the `uaa.url` field in the service key JSON. Env: `BTP_CICD_TOKEN_URL`.
+
+
+<a id="nestedblock--credstore"></a>
+### Nested Schema for `credstore`
+
+Optional:
+
+- `base_url` (String) The Credential Store base URL. Maps to the `url` field in the service key JSON. Env: `BTP_CREDSTORE_URL`.
+- `basic_auth` (Block, Optional) Basic authentication (username + password). (see [below for nested schema](#nestedblock--credstore--basic_auth))
+- `mtls_auth` (Block, Optional) Mutual TLS authentication using a client certificate and private key. (see [below for nested schema](#nestedblock--credstore--mtls_auth))
+- `namespace` (String) The namespace to use for all credential operations. Env: `BTP_CREDSTORE_NAMESPACE`.
+- `oauth_key_auth` (Block, Optional) OAuth2 client credentials flow using a signed JWT assertion (RFC 7523). (see [below for nested schema](#nestedblock--credstore--oauth_key_auth))
+- `oauth_mtls_auth` (Block, Optional) OAuth2 client credentials flow authenticated via mTLS. (see [below for nested schema](#nestedblock--credstore--oauth_mtls_auth))
+- `timeout` (Number) HTTP request timeout in seconds. Defaults to 60.
+
+<a id="nestedblock--credstore--basic_auth"></a>
+### Nested Schema for `credstore.basic_auth`
+
+Optional:
+
+- `password` (String, Sensitive) Basic auth password. Env: `BTP_CREDSTORE_PASSWORD`.
+- `username` (String) Basic auth username. Env: `BTP_CREDSTORE_USERNAME`.
+
+
+<a id="nestedblock--credstore--mtls_auth"></a>
+### Nested Schema for `credstore.mtls_auth`
+
+Optional:
+
+- `certificate` (String) PEM-encoded client certificate. Maps to the `certificate` field in the service key JSON. Env: `BTP_CREDSTORE_CERTIFICATE`.
+- `private_key` (String, Sensitive) PEM-encoded private key. Maps to the `key` field in the service key JSON. Env: `BTP_CREDSTORE_PRIVATE_KEY`.
+
+
+<a id="nestedblock--credstore--oauth_key_auth"></a>
+### Nested Schema for `credstore.oauth_key_auth`
+
+Optional:
+
+- `client_id` (String) OAuth2 client ID. Env: `BTP_CREDSTORE_CLIENT_ID`.
+- `private_key` (String, Sensitive) PEM-encoded private key used to sign the JWT assertion. Env: `BTP_CREDSTORE_PRIVATE_KEY`.
+- `token_url` (String) OAuth2 token endpoint URL. Env: `BTP_CREDSTORE_TOKEN_URL`.
+
+
+<a id="nestedblock--credstore--oauth_mtls_auth"></a>
+### Nested Schema for `credstore.oauth_mtls_auth`
+
+Optional:
+
+- `certificate` (String) PEM-encoded client certificate for mTLS token exchange. Env: `BTP_CREDSTORE_CERTIFICATE`.
+- `client_id` (String) OAuth2 client ID. Env: `BTP_CREDSTORE_CLIENT_ID`.
+- `private_key` (String, Sensitive) PEM-encoded private key for mTLS token exchange. Env: `BTP_CREDSTORE_PRIVATE_KEY`.
+- `token_url` (String) OAuth2 token endpoint URL. Env: `BTP_CREDSTORE_TOKEN_URL`.
+
 
 
 <a id="nestedblock--ctms"></a>
@@ -128,3 +191,20 @@ CTMS reads, deletes, and OAuth token requests are retried up to three times for 
 and 5xx responses. Node and route creates and updates are not automatically retried.
 If a create fails after the server may have applied it, inspect the landscape and
 import the created object by ID before retrying the apply.
+
+### SAP BTP Credential Store
+
+Configure a `credstore` block to manage passwords, keys, and keyrings in the SAP BTP Credential Store.
+
+The recommended approach is the `service_key` shorthand — pass the JSON content of your Credential Store service key directly.
+The provider auto-detects the authentication type (`basic`, `mtls`, `oauth:mtls`, or `oauth:key`) and configures the client accordingly.
+You can also set the `BTP_CREDSTORE_SERVICE_KEY` environment variable and an empty `credstore {}` block will read it automatically.
+
+| Provider attribute        | Environment variable              | Notes                                                           |
+|---------------------------|-----------------------------------|-----------------------------------------------------------------|
+| `namespace`               | `BTP_CREDSTORE_NAMESPACE`         | The credential store namespace to operate in                   |
+| `service_key`             | `BTP_CREDSTORE_SERVICE_KEY`       | Full JSON content of the service key                           |
+
+Alternatively, configure individual auth sub-blocks (`basic_auth`, `mtls_auth`, `oauth_mtls_auth`, `oauth_key_auth`)
+using the corresponding fields from the service key JSON. The `service_key` shorthand is preferred as it eliminates
+manual field mapping and handles all authentication types automatically.
