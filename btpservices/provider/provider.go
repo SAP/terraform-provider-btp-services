@@ -50,36 +50,42 @@ type providerModel struct {
 }
 
 type credstoreProviderModel struct {
-	BaseURL   types.String                 `tfsdk:"base_url"`
-	Namespace types.String                 `tfsdk:"namespace"`
-	Timeout   types.Int64                  `tfsdk:"timeout"`
-	BasicAuth *credstoreBasicAuthModel     `tfsdk:"basic_auth"`
-	MtlsAuth  *credstoreMtlsAuthModel      `tfsdk:"mtls_auth"`
-	OAuthMtls *credstoreOAuthMtlsAuthModel `tfsdk:"oauth_mtls_auth"`
-	OAuthKey  *credstoreOAuthKeyAuthModel  `tfsdk:"oauth_key_auth"`
+	ServiceKey      types.String                 `tfsdk:"service_key"`
+	BaseURL         types.String                 `tfsdk:"base_url"`
+	Namespace       types.String                 `tfsdk:"namespace"`
+	Timeout         types.Int64                  `tfsdk:"timeout"`
+	ServerPublicKey types.String                 `tfsdk:"server_public_key"`
+	BasicAuth       *credstoreBasicAuthModel     `tfsdk:"basic_auth"`
+	MtlsAuth        *credstoreMtlsAuthModel      `tfsdk:"mtls_auth"`
+	OAuthMtls       *credstoreOAuthMtlsAuthModel `tfsdk:"oauth_mtls_auth"`
+	OAuthKey        *credstoreOAuthKeyAuthModel  `tfsdk:"oauth_key_auth"`
 }
 
 type credstoreBasicAuthModel struct {
-	Username types.String `tfsdk:"username"`
-	Password types.String `tfsdk:"password"`
+	Username      types.String `tfsdk:"username"`
+	Password      types.String `tfsdk:"password"`
+	DecryptionKey types.String `tfsdk:"decryption_key"`
 }
 
 type credstoreMtlsAuthModel struct {
-	Certificate types.String `tfsdk:"certificate"`
-	PrivateKey  types.String `tfsdk:"private_key"`
+	Certificate   types.String `tfsdk:"certificate"`
+	PrivateKey    types.String `tfsdk:"private_key"`
+	DecryptionKey types.String `tfsdk:"decryption_key"`
 }
 
 type credstoreOAuthMtlsAuthModel struct {
-	TokenURL    types.String `tfsdk:"token_url"`
-	ClientID    types.String `tfsdk:"client_id"`
-	Certificate types.String `tfsdk:"certificate"`
-	PrivateKey  types.String `tfsdk:"private_key"`
+	TokenURL      types.String `tfsdk:"token_url"`
+	ClientID      types.String `tfsdk:"client_id"`
+	Certificate   types.String `tfsdk:"certificate"`
+	PrivateKey    types.String `tfsdk:"private_key"`
+	DecryptionKey types.String `tfsdk:"decryption_key"`
 }
 
 type credstoreOAuthKeyAuthModel struct {
-	TokenURL   types.String `tfsdk:"token_url"`
-	ClientID   types.String `tfsdk:"client_id"`
-	PrivateKey types.String `tfsdk:"private_key"`
+	TokenURL      types.String `tfsdk:"token_url"`
+	ClientID      types.String `tfsdk:"client_id"`
+	PrivateKey    types.String `tfsdk:"private_key"`
+	DecryptionKey types.String `tfsdk:"decryption_key"`
 }
 
 func (p *btpServicesProvider) Metadata(_ context.Context, _ provider.MetadataRequest, resp *provider.MetadataResponse) {
@@ -94,10 +100,17 @@ func (p *btpServicesProvider) Schema(_ context.Context, _ provider.SchemaRequest
 			"cicd":      cicdProviderBlock(),
 			"credstore": schema.SingleNestedBlock{
 				MarkdownDescription: "Configuration for the SAP BTP Credential Store service.\n\n" +
-					"Credentials come from a service key on a Credential Store instance. " +
-					"Configure exactly one of the auth sub-blocks: `basic_auth`, `mtls_auth`, `oauth_mtls_auth`, or `oauth_key_auth`.\n\n" +
+					"The simplest way to configure is to pass the raw service key JSON using the\n" +
+					"built-in `file()` function:\n\n" +
+					"```hcl\ncredstore {\n  service_key = file(\"path/to/service-key.json\")\n  namespace   = \"my-namespace\"\n}\n```\n\n" +
+					"Alternatively, configure individual auth sub-blocks: `basic_auth`, `mtls_auth`, `oauth_mtls_auth`, or `oauth_key_auth`.\n\n" +
 					"Env vars: `BTP_CREDSTORE_URL`, `BTP_CREDSTORE_NAMESPACE`.",
 				Attributes: map[string]schema.Attribute{
+					"service_key": schema.StringAttribute{
+						MarkdownDescription: "The full contents of a Credential Store service key JSON file. Load it with Terraform's `file()` function. When set, all individual auth sub-blocks and `base_url`/`server_public_key` are ignored — everything is read from the JSON. Env: `BTP_CREDSTORE_SERVICE_KEY`.",
+						Optional:            true,
+						Sensitive:           true,
+					},
 					"base_url": schema.StringAttribute{
 						MarkdownDescription: "The Credential Store base URL. Maps to the `url` field in the service key JSON. Env: `BTP_CREDSTORE_URL`.",
 						Optional:            true,
@@ -108,6 +121,10 @@ func (p *btpServicesProvider) Schema(_ context.Context, _ provider.SchemaRequest
 					},
 					"timeout": schema.Int64Attribute{
 						MarkdownDescription: "HTTP request timeout in seconds. Defaults to 60.",
+						Optional:            true,
+					},
+					"server_public_key": schema.StringAttribute{
+						MarkdownDescription: "Base64-encoded DER RSA public key for encrypting request payloads. Maps to `encryption.server_public_key` in the service key JSON. Required when payload encryption is enabled on the service key.",
 						Optional:            true,
 					},
 				},
@@ -124,6 +141,11 @@ func (p *btpServicesProvider) Schema(_ context.Context, _ provider.SchemaRequest
 								Optional:            true,
 								Sensitive:           true,
 							},
+							"decryption_key": schema.StringAttribute{
+								MarkdownDescription: "PEM-encoded RSA private key for decrypting JWE-encrypted responses when payload encryption is enabled on the service key. Maps to `encryption.client_private_key` in the service key JSON.",
+								Optional:            true,
+								Sensitive:           true,
+							},
 						},
 					},
 					"mtls_auth": schema.SingleNestedBlock{
@@ -135,6 +157,11 @@ func (p *btpServicesProvider) Schema(_ context.Context, _ provider.SchemaRequest
 							},
 							"private_key": schema.StringAttribute{
 								MarkdownDescription: "PEM-encoded private key. Maps to the `key` field in the service key JSON. Env: `BTP_CREDSTORE_PRIVATE_KEY`.",
+								Optional:            true,
+								Sensitive:           true,
+							},
+							"decryption_key": schema.StringAttribute{
+								MarkdownDescription: "PEM-encoded RSA private key for decrypting JWE-encrypted responses when payload encryption is enabled. Maps to `encryption.client_private_key` in the service key JSON.",
 								Optional:            true,
 								Sensitive:           true,
 							},
@@ -160,6 +187,11 @@ func (p *btpServicesProvider) Schema(_ context.Context, _ provider.SchemaRequest
 								Optional:            true,
 								Sensitive:           true,
 							},
+							"decryption_key": schema.StringAttribute{
+								MarkdownDescription: "PEM-encoded RSA private key for decrypting JWE-encrypted responses when payload encryption is enabled. Maps to `encryption.client_private_key` in the service key JSON.",
+								Optional:            true,
+								Sensitive:           true,
+							},
 						},
 					},
 					"oauth_key_auth": schema.SingleNestedBlock{
@@ -175,6 +207,11 @@ func (p *btpServicesProvider) Schema(_ context.Context, _ provider.SchemaRequest
 							},
 							"private_key": schema.StringAttribute{
 								MarkdownDescription: "PEM-encoded private key used to sign the JWT assertion. Env: `BTP_CREDSTORE_PRIVATE_KEY`.",
+								Optional:            true,
+								Sensitive:           true,
+							},
+							"decryption_key": schema.StringAttribute{
+								MarkdownDescription: "PEM-encoded RSA private key for decrypting JWE-encrypted responses when payload encryption is enabled. Maps to `encryption.client_private_key` in the service key JSON.",
 								Optional:            true,
 								Sensitive:           true,
 							},
@@ -218,45 +255,63 @@ func (p *btpServicesProvider) Configure(ctx context.Context, req provider.Config
 	}
 
 	if data.Credstore != nil {
-		authCfg := credstoreclient.AuthConfig{}
-		switch {
-		case data.Credstore.BasicAuth != nil:
-			authCfg.Type = credstoreclient.AuthTypeBasic
-			authCfg.Username = resolveString(data.Credstore.BasicAuth.Username, "BTP_CREDSTORE_USERNAME")
-			authCfg.Password = resolveString(data.Credstore.BasicAuth.Password, "BTP_CREDSTORE_PASSWORD")
-		case data.Credstore.MtlsAuth != nil:
-			authCfg.Type = credstoreclient.AuthTypeMTLS
-			authCfg.Certificate = resolveString(data.Credstore.MtlsAuth.Certificate, "BTP_CREDSTORE_CERTIFICATE")
-			authCfg.PrivateKey = resolveString(data.Credstore.MtlsAuth.PrivateKey, "BTP_CREDSTORE_PRIVATE_KEY")
-		case data.Credstore.OAuthMtls != nil:
-			authCfg.Type = credstoreclient.AuthTypeOAuthMTLS
-			authCfg.TokenURL = resolveString(data.Credstore.OAuthMtls.TokenURL, "BTP_CREDSTORE_TOKEN_URL")
-			authCfg.ClientID = resolveString(data.Credstore.OAuthMtls.ClientID, "BTP_CREDSTORE_CLIENT_ID")
-			authCfg.Certificate = resolveString(data.Credstore.OAuthMtls.Certificate, "BTP_CREDSTORE_CERTIFICATE")
-			authCfg.PrivateKey = resolveString(data.Credstore.OAuthMtls.PrivateKey, "BTP_CREDSTORE_PRIVATE_KEY")
-		case data.Credstore.OAuthKey != nil:
-			authCfg.Type = credstoreclient.AuthTypeOAuthKey
-			authCfg.TokenURL = resolveString(data.Credstore.OAuthKey.TokenURL, "BTP_CREDSTORE_TOKEN_URL")
-			authCfg.ClientID = resolveString(data.Credstore.OAuthKey.ClientID, "BTP_CREDSTORE_CLIENT_ID")
-			authCfg.PrivateKey = resolveString(data.Credstore.OAuthKey.PrivateKey, "BTP_CREDSTORE_PRIVATE_KEY")
-		}
+		// Fast path: service_key JSON provided — parse auth type, URL, and
+		// encryption settings automatically from the service key file.
+		if serviceKey := resolveString(data.Credstore.ServiceKey, "BTP_CREDSTORE_SERVICE_KEY"); serviceKey != "" {
+			namespace := resolveString(data.Credstore.Namespace, "BTP_CREDSTORE_NAMESPACE")
+			credstoreClient, err := credstoreclient.NewCredstoreClientFacadeFromServiceKey(serviceKey, namespace)
+			if err != nil {
+				resp.Diagnostics.AddError("Failed to Initialize Credential Store Client", fmt.Sprintf("Could not build the Credential Store HTTP client from service key: %s", err))
+				return
+			}
+			clients.Credstore = credstoreClient
+		} else {
+			// Manual path: individual auth sub-blocks.
+			authCfg := credstoreclient.AuthConfig{}
+			switch {
+			case data.Credstore.BasicAuth != nil:
+				authCfg.Type = credstoreclient.AuthTypeBasic
+				authCfg.Username = resolveString(data.Credstore.BasicAuth.Username, "BTP_CREDSTORE_USERNAME")
+				authCfg.Password = resolveString(data.Credstore.BasicAuth.Password, "BTP_CREDSTORE_PASSWORD")
+				authCfg.DecryptionKey = resolveString(data.Credstore.BasicAuth.DecryptionKey, "")
+			case data.Credstore.MtlsAuth != nil:
+				authCfg.Type = credstoreclient.AuthTypeMTLS
+				authCfg.Certificate = resolveString(data.Credstore.MtlsAuth.Certificate, "BTP_CREDSTORE_CERTIFICATE")
+				authCfg.PrivateKey = resolveString(data.Credstore.MtlsAuth.PrivateKey, "BTP_CREDSTORE_PRIVATE_KEY")
+				authCfg.DecryptionKey = resolveString(data.Credstore.MtlsAuth.DecryptionKey, "")
+			case data.Credstore.OAuthMtls != nil:
+				authCfg.Type = credstoreclient.AuthTypeOAuthMTLS
+				authCfg.TokenURL = resolveString(data.Credstore.OAuthMtls.TokenURL, "BTP_CREDSTORE_TOKEN_URL")
+				authCfg.ClientID = resolveString(data.Credstore.OAuthMtls.ClientID, "BTP_CREDSTORE_CLIENT_ID")
+				authCfg.Certificate = resolveString(data.Credstore.OAuthMtls.Certificate, "BTP_CREDSTORE_CERTIFICATE")
+				authCfg.PrivateKey = resolveString(data.Credstore.OAuthMtls.PrivateKey, "BTP_CREDSTORE_PRIVATE_KEY")
+				authCfg.DecryptionKey = resolveString(data.Credstore.OAuthMtls.DecryptionKey, "")
+			case data.Credstore.OAuthKey != nil:
+				authCfg.Type = credstoreclient.AuthTypeOAuthKey
+				authCfg.TokenURL = resolveString(data.Credstore.OAuthKey.TokenURL, "BTP_CREDSTORE_TOKEN_URL")
+				authCfg.ClientID = resolveString(data.Credstore.OAuthKey.ClientID, "BTP_CREDSTORE_CLIENT_ID")
+				authCfg.PrivateKey = resolveString(data.Credstore.OAuthKey.PrivateKey, "BTP_CREDSTORE_PRIVATE_KEY")
+				authCfg.DecryptionKey = resolveString(data.Credstore.OAuthKey.DecryptionKey, "")
+			}
 
-		credstoreCfg := credstoreclient.CredstoreClientConfig{
-			BaseURL:   resolveString(data.Credstore.BaseURL, "BTP_CREDSTORE_URL"),
-			Namespace: resolveString(data.Credstore.Namespace, "BTP_CREDSTORE_NAMESPACE"),
-			UserAgent: buildUserAgent(req.TerraformVersion),
-			Auth:      authCfg,
-		}
-		if !data.Credstore.Timeout.IsNull() && !data.Credstore.Timeout.IsUnknown() {
-			credstoreCfg.Timeout = time.Duration(data.Credstore.Timeout.ValueInt64()) * time.Second
-		}
+			credstoreCfg := credstoreclient.CredstoreClientConfig{
+				BaseURL:         resolveString(data.Credstore.BaseURL, "BTP_CREDSTORE_URL"),
+				Namespace:       resolveString(data.Credstore.Namespace, "BTP_CREDSTORE_NAMESPACE"),
+				UserAgent:       buildUserAgent(req.TerraformVersion),
+				Auth:            authCfg,
+				ServerPublicKey: resolveString(data.Credstore.ServerPublicKey, ""),
+			}
+			if !data.Credstore.Timeout.IsNull() && !data.Credstore.Timeout.IsUnknown() {
+				credstoreCfg.Timeout = time.Duration(data.Credstore.Timeout.ValueInt64()) * time.Second
+			}
 
-		credstoreClient, err := credstoreclient.NewCredstoreClientFacade(credstoreCfg)
-		if err != nil {
-			resp.Diagnostics.AddError("Failed to Initialize Credential Store Client", fmt.Sprintf("Could not build the Credential Store HTTP client: %s", err))
-			return
+			credstoreClient, err := credstoreclient.NewCredstoreClientFacade(credstoreCfg)
+			if err != nil {
+				resp.Diagnostics.AddError("Failed to Initialize Credential Store Client", fmt.Sprintf("Could not build the Credential Store HTTP client: %s", err))
+				return
+			}
+			clients.Credstore = credstoreClient
 		}
-		clients.Credstore = credstoreClient
 	}
 
 	resp.ResourceData = clients
