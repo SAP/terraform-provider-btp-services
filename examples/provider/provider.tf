@@ -23,4 +23,9 @@ provider "btpservice" {
     client_id     = "your-ctms-client-id"
     client_secret = "your-ctms-client-secret"
   }
+
+  credstore {
+    namespace   = "terraform"
+    service_key = file("${path.module}/credstore-service-key.json")
+  }
 }
