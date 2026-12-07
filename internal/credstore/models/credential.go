@@ -38,18 +38,18 @@ type KeyringRotation struct {
 
 // KeyringCredential is the API read response for a keyring credential.
 type KeyringCredential struct {
-	ID              string        `json:"id"`
-	Name            string        `json:"name"`
-	ModifiedAt      string        `json:"modifiedAt"`
-	Status          string        `json:"status"`
-	Unmodifiable    bool          `json:"unmodifiable"`
-	Exportable      bool          `json:"exportable"`
-	Enclosed        bool          `json:"enclosed"`
-	Length          int           `json:"length"`
-	ActiveVersionID int           `json:"activeVersionId"`
+	ID              string          `json:"id"`
+	Name            string          `json:"name"`
+	ModifiedAt      string          `json:"modifiedAt"`
+	Status          string          `json:"status"`
+	Unmodifiable    bool            `json:"unmodifiable"`
+	Exportable      bool            `json:"exportable"`
+	Enclosed        bool            `json:"enclosed"`
+	Length          int             `json:"length"`
+	ActiveVersionID int             `json:"activeVersionId"`
 	Rotation        KeyringRotation `json:"rotation"`
-	CmkEncryption   CmkEncryption `json:"cmkEncryption"`
-	Type            string        `json:"type"`
+	CmkEncryption   CmkEncryption   `json:"cmkEncryption"`
+	Type            string          `json:"type"`
 }
 
 // CredentialListItem is a single entry in a list response (API only returns name).
@@ -83,12 +83,14 @@ type CreatePasswordRequest struct {
 	Name     string `json:"name"`
 	Username string `json:"username"`
 	Value    string `json:"value"`
+	Status   string `json:"status,omitempty"`
 }
 
 // CreateKeyRequest is the body sent to POST /credentials/key.
 type CreateKeyRequest struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
+	Name   string `json:"name"`
+	Value  string `json:"value"`
+	Status string `json:"status,omitempty"`
 }
 
 // KeyringRotationRequest is the rotation sub-object for keyring create/update.

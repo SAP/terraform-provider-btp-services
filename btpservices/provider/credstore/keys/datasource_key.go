@@ -1,4 +1,4 @@
-package credstoreprovider
+package keys
 
 import (
 	"context"
@@ -39,6 +39,10 @@ func (d *keyDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, re
 				MarkdownDescription: "The key value as a base64 encoded string.",
 				Computed:            true,
 				Sensitive:           true,
+			},
+			"status": schema.StringAttribute{
+				MarkdownDescription: "Credential status: `\"enabled\"` or `\"disabled\"`.",
+				Computed:            true,
 			},
 			"modified_at": schema.StringAttribute{
 				MarkdownDescription: "Timestamp of the last modification.",

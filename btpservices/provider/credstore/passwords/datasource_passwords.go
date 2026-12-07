@@ -1,4 +1,4 @@
-package credstoreprovider
+package passwords
 
 import (
 	"context"
@@ -11,27 +11,27 @@ import (
 	"github.com/SAP/terraform-provider-btp-services/internal/shared"
 )
 
-var _ datasource.DataSource = &keysDataSource{}
-var _ datasource.DataSourceWithConfigure = &keysDataSource{}
+var _ datasource.DataSource = &passwordsDataSource{}
+var _ datasource.DataSourceWithConfigure = &passwordsDataSource{}
 
-func NewKeysDataSource() datasource.DataSource {
-	return &keysDataSource{}
+func NewPasswordsDataSource() datasource.DataSource {
+	return &passwordsDataSource{}
 }
 
-type keysDataSource struct {
+type passwordsDataSource struct {
 	cli *credstoreclient.CredstoreClientFacade
 }
 
-func (d *keysDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
-	resp.TypeName = fmt.Sprintf("%s_credstore_keys", req.ProviderTypeName)
+func (d *passwordsDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
+	resp.TypeName = fmt.Sprintf("%s_credstore_passwords", req.ProviderTypeName)
 }
 
-func (d *keysDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
+func (d *passwordsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Lists all key credentials in the SAP BTP Credential Store namespace.",
+		MarkdownDescription: "Lists all password credentials in the SAP BTP Credential Store namespace.",
 		Attributes: map[string]schema.Attribute{
 			"values": schema.ListNestedAttribute{
-				MarkdownDescription: "The list of key credential names in the namespace.",
+				MarkdownDescription: "The list of password credential names in the namespace.",
 				Computed:            true,
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
@@ -46,7 +46,7 @@ func (d *keysDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, r
 	}
 }
 
-func (d *keysDataSource) Configure(_ context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse) {
+func (d *passwordsDataSource) Configure(_ context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse) {
 	if req.ProviderData == nil {
 		return
 	}
@@ -62,10 +62,10 @@ func (d *keysDataSource) Configure(_ context.Context, req datasource.ConfigureRe
 	d.cli = clients.Credstore
 }
 
-func (d *keysDataSource) Read(ctx context.Context, _ datasource.ReadRequest, resp *datasource.ReadResponse) {
-	items, err := d.cli.Keys.List(ctx)
+func (d *passwordsDataSource) Read(ctx context.Context, _ datasource.ReadRequest, resp *datasource.ReadResponse) {
+	items, err := d.cli.Passwords.List(ctx)
 	if err != nil {
-		resp.Diagnostics.AddError("Error Listing Key Credentials", err.Error())
+		resp.Diagnostics.AddError("Error Listing Password Credentials", err.Error())
 		return
 	}
 
