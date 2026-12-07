@@ -89,7 +89,7 @@ func (f *credentialsFacade) GetUsages(ctx context.Context, reference, usertype s
 // of credential IDs that a build of the job is allowed to use.
 func (f *credentialsFacade) GetJobCredentials(ctx context.Context, jobReference string) ([]string, error) {
 	var result cicdmodels.JobCredentialListResponse
-	if err := f.hc.doGet(ctx, fmt.Sprintf("/v2/jobs/%s/credentials", jobReference), &result); err != nil {
+	if err := f.hc.doGet(ctx, fmt.Sprintf("/v2/jobs/%s/credentials", url.PathEscape(jobReference)), &result); err != nil {
 		return nil, err
 	}
 	if result.IDs == nil {
