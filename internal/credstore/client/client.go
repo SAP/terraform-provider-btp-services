@@ -22,6 +22,7 @@ import (
 	"time"
 
 	credstoremodels "github.com/SAP/terraform-provider-btp-services/internal/credstore/models"
+	jose "github.com/go-jose/go-jose/v4"
 )
 
 // requestAuthorizer adds authentication to an outgoing HTTP request.
@@ -37,6 +38,8 @@ type credstoreHTTPClient struct {
 	namespace  string
 	userAgent  string
 	auth       requestAuthorizer
+	decryptKey crypto.Decrypter
+	encryptKey any
 }
 
 // newCredstoreHTTPClient builds the HTTP client and authorizer for the configured auth type.
@@ -46,9 +49,17 @@ func newCredstoreHTTPClient(cfg CredstoreClientConfig) (*credstoreHTTPClient, er
 		timeout = DefaultTimeout
 	}
 
-	transport, auth, err := buildAuthComponents(cfg.Auth, timeout)
+	transport, auth, decryptKey, err := buildAuthComponents(cfg.Auth, timeout)
 	if err != nil {
 		return nil, err
+	}
+
+	var encryptKey any
+	if cfg.ServerPublicKey != "" {
+		encryptKey, err = parsePublicKey(cfg.ServerPublicKey)
+		if err != nil {
+			return nil, fmt.Errorf("parse server public key: %w", err)
+		}
 	}
 
 	return &credstoreHTTPClient{
@@ -60,10 +71,12 @@ func newCredstoreHTTPClient(cfg CredstoreClientConfig) (*credstoreHTTPClient, er
 				retryDelay: 2 * time.Second,
 			},
 		},
-		baseURL:   strings.TrimRight(cfg.BaseURL, "/"),
-		namespace: cfg.Namespace,
-		userAgent: cfg.UserAgent,
-		auth:      auth,
+		baseURL:    strings.TrimRight(cfg.BaseURL, "/"),
+		namespace:  cfg.Namespace,
+		userAgent:  cfg.UserAgent,
+		auth:       auth,
+		decryptKey: decryptKey,
+		encryptKey: encryptKey,
 	}, nil
 }
 
@@ -79,41 +92,72 @@ func newCredstoreHTTPClientWithHTTP(cfg CredstoreClientConfig, httpClient *http.
 	}
 }
 
-// buildAuthComponents returns the http.RoundTripper and requestAuthorizer for the given auth config.
-func buildAuthComponents(auth AuthConfig, timeout time.Duration) (http.RoundTripper, requestAuthorizer, error) {
+// buildAuthComponents returns the http.RoundTripper, requestAuthorizer, and optional
+// crypto.Decrypter (for JWE payload decryption) for the given auth config.
+func buildAuthComponents(auth AuthConfig, timeout time.Duration) (http.RoundTripper, requestAuthorizer, crypto.Decrypter, error) {
 	switch auth.Type {
 	case AuthTypeBasic:
+		var decryptKey crypto.Decrypter
+		if auth.DecryptionKey != "" {
+			if signer, err := parsePrivateKey(auth.DecryptionKey); err == nil {
+				decryptKey, _ = signer.(crypto.Decrypter)
+			}
+		}
 		return http.DefaultTransport, &basicAuthorizer{
 			username: auth.Username,
 			password: auth.Password,
-		}, nil
+		}, decryptKey, nil
 
 	case AuthTypeMTLS:
 		transport, err := mtlsTransport(auth.Certificate, auth.PrivateKey)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
+		}
+		keyPEM := auth.DecryptionKey
+		if keyPEM == "" {
+			keyPEM = auth.PrivateKey
+		}
+		var decryptKey crypto.Decrypter
+		if signer, err := parsePrivateKey(keyPEM); err == nil {
+			decryptKey, _ = signer.(crypto.Decrypter)
 		}
 		// Auth is handled at the TLS layer — no per-request header needed.
-		return transport, &noopAuthorizer{}, nil
+		return transport, &noopAuthorizer{}, decryptKey, nil
 
 	case AuthTypeOAuthMTLS:
 		// API calls use a plain transport; the token endpoint uses mTLS.
 		tokenTransport, err := mtlsTransport(auth.Certificate, auth.PrivateKey)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		tokenClient := &http.Client{Timeout: timeout, Transport: tokenTransport}
+		keyPEM := auth.DecryptionKey
+		if keyPEM == "" {
+			keyPEM = auth.PrivateKey
+		}
+		var decryptKey crypto.Decrypter
+		if signer, err := parsePrivateKey(keyPEM); err == nil {
+			decryptKey, _ = signer.(crypto.Decrypter)
+		}
 		return http.DefaultTransport, &oauthAuthorizer{
 			tokenURL:    auth.TokenURL,
 			clientID:    auth.ClientID,
 			tokenClient: tokenClient,
 			fetchToken:  fetchClientCredentialsToken,
-		}, nil
+		}, decryptKey, nil
 
 	case AuthTypeOAuthKey:
 		privateKey, err := parsePrivateKey(auth.PrivateKey)
 		if err != nil {
-			return nil, nil, fmt.Errorf("parse oauth:key private key: %w", err)
+			return nil, nil, nil, fmt.Errorf("parse oauth:key private key: %w", err)
+		}
+		keyPEM := auth.DecryptionKey
+		if keyPEM == "" {
+			keyPEM = auth.PrivateKey
+		}
+		var decryptKey crypto.Decrypter
+		if signer, err := parsePrivateKey(keyPEM); err == nil {
+			decryptKey, _ = signer.(crypto.Decrypter)
 		}
 		tokenClient := &http.Client{Timeout: timeout, Transport: http.DefaultTransport}
 		return http.DefaultTransport, &oauthAuthorizer{
@@ -123,10 +167,10 @@ func buildAuthComponents(auth AuthConfig, timeout time.Duration) (http.RoundTrip
 			fetchToken: func(ctx context.Context, tokenURL, clientID string, client *http.Client) (string, time.Time, error) {
 				return fetchJWTBearerToken(ctx, tokenURL, clientID, privateKey, client)
 			},
-		}, nil
+		}, decryptKey, nil
 
 	default:
-		return nil, nil, fmt.Errorf("unsupported auth type %q: must be one of basic, mtls, oauth:mtls, oauth:key", auth.Type)
+		return nil, nil, nil, fmt.Errorf("unsupported auth type %q: must be one of basic, mtls, oauth:mtls, oauth:key", auth.Type)
 	}
 }
 
@@ -359,9 +403,89 @@ func parsePrivateKey(keyPEM string) (crypto.Signer, error) {
 	return nil, fmt.Errorf("unable to parse private key: unsupported format")
 }
 
+// parsePublicKey decodes a base64-encoded DER RSA public key (PKIX/SPKI format).
+func parsePublicKey(b64DER string) (any, error) {
+	der, err := base64.StdEncoding.DecodeString(b64DER)
+	if err != nil {
+		return nil, fmt.Errorf("decode public key: %w", err)
+	}
+	key, err := x509.ParsePKIXPublicKey(der)
+	if err != nil {
+		return nil, fmt.Errorf("parse public key: %w", err)
+	}
+	return key, nil
+}
+
 // --------------------------------------------------------------------------
 // HTTP methods
 // --------------------------------------------------------------------------
+
+// encryptJWE encrypts plaintext as a compact JWE token using the server's public key.
+// SAP BTP Credential Store requires an "iat" (issued-at) Unix timestamp in the JWE protected header.
+func encryptJWE(plaintext []byte, key any) ([]byte, error) {
+	opts := &jose.EncrypterOptions{
+		ExtraHeaders: map[jose.HeaderKey]any{
+			"iat": time.Now().Unix(),
+		},
+	}
+	enc, err := jose.NewEncrypter(
+		jose.A256GCM,
+		jose.Recipient{Algorithm: jose.RSA_OAEP_256, Key: key},
+		opts,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create JWE encrypter: %w", err)
+	}
+	jwe, err := enc.Encrypt(plaintext)
+	if err != nil {
+		return nil, fmt.Errorf("encrypt JWE payload: %w", err)
+	}
+	compact, err := jwe.CompactSerialize()
+	if err != nil {
+		return nil, fmt.Errorf("serialize JWE: %w", err)
+	}
+	return []byte(compact), nil
+}
+
+// decryptJWE decrypts a compact JWE token using the provided private key.
+func decryptJWE(ciphertext []byte, key crypto.Decrypter) ([]byte, error) {
+	enc, err := jose.ParseEncryptedCompact(
+		string(ciphertext),
+		[]jose.KeyAlgorithm{jose.RSA_OAEP, jose.RSA_OAEP_256},
+		[]jose.ContentEncryption{jose.A128GCM, jose.A256GCM, jose.A128CBC_HS256, jose.A256CBC_HS512},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("parse JWE: %w", err)
+	}
+	plain, err := enc.Decrypt(key)
+	if err != nil {
+		return nil, fmt.Errorf("decrypt JWE payload: %w", err)
+	}
+	return plain, nil
+}
+
+// decodeResponse reads resp.Body and unmarshals it into out.
+// If Content-Type contains "jose" the body is treated as a compact JWE token
+// and decrypted with c.decryptKey before unmarshalling.
+func (c *credstoreHTTPClient) decodeResponse(resp *http.Response, out any) error {
+	if out == nil {
+		return nil
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("read response body: %w", err)
+	}
+	if strings.Contains(resp.Header.Get("Content-Type"), "jose") {
+		if c.decryptKey == nil {
+			return fmt.Errorf("response payload is JWE-encrypted but no decryption key is available (basic auth does not support payload encryption)")
+		}
+		body, err = decryptJWE(body, c.decryptKey)
+		if err != nil {
+			return fmt.Errorf("JWE payload decryption: %w", err)
+		}
+	}
+	return json.Unmarshal(body, out)
+}
 
 func (c *credstoreHTTPClient) doGet(ctx context.Context, path string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
@@ -382,7 +506,7 @@ func (c *credstoreHTTPClient) doGet(ctx context.Context, path string, out any) e
 	if err := credstoremodels.CheckAPIResponse(resp, nameFromPath(path)); err != nil {
 		return err
 	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	return c.decodeResponse(resp, out)
 }
 
 // doCreate sends POST with If-None-Match: * (create semantics, expects 201).
@@ -401,12 +525,21 @@ func (c *credstoreHTTPClient) doPost(ctx context.Context, path string, body any,
 		return fmt.Errorf("marshal request: %w", err)
 	}
 
+	contentType := "application/json"
+	if c.encryptKey != nil {
+		b, err = encryptJWE(b, c.encryptKey)
+		if err != nil {
+			return fmt.Errorf("encrypt request body: %w", err)
+		}
+		contentType = "application/jose"
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
 	c.setCommonHeaders(req)
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	if etagHeader != "" {
 		req.Header.Set(etagHeader, etagValue)
 	}
@@ -423,10 +556,7 @@ func (c *credstoreHTTPClient) doPost(ctx context.Context, path string, body any,
 	if err := credstoremodels.CheckAPIResponse(resp, nameFromPath(path)); err != nil {
 		return err
 	}
-	if out != nil {
-		return json.NewDecoder(resp.Body).Decode(out)
-	}
-	return nil
+	return c.decodeResponse(resp, out)
 }
 
 func (c *credstoreHTTPClient) doDelete(ctx context.Context, path string) error {

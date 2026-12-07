@@ -1,4 +1,4 @@
-package credstoreprovider
+package keyrings
 
 import (
 	"context"

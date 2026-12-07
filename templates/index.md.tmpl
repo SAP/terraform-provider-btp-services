@@ -65,3 +65,20 @@ CTMS reads, deletes, and OAuth token requests are retried up to three times for 
 and 5xx responses. Node and route creates and updates are not automatically retried.
 If a create fails after the server may have applied it, inspect the landscape and
 import the created object by ID before retrying the apply.
+
+### SAP BTP Credential Store
+
+Configure a `credstore` block to manage passwords, keys, and keyrings in the SAP BTP Credential Store.
+
+The recommended approach is the `service_key` shorthand — pass the JSON content of your Credential Store service key directly.
+The provider auto-detects the authentication type (`basic`, `mtls`, `oauth:mtls`, or `oauth:key`) and configures the client accordingly.
+You can also set the `BTP_CREDSTORE_SERVICE_KEY` environment variable and an empty `credstore {}` block will read it automatically.
+
+| Provider attribute        | Environment variable              | Notes                                                           |
+|---------------------------|-----------------------------------|-----------------------------------------------------------------|
+| `namespace`               | `BTP_CREDSTORE_NAMESPACE`         | The credential store namespace to operate in                   |
+| `service_key`             | `BTP_CREDSTORE_SERVICE_KEY`       | Full JSON content of the service key                           |
+
+Alternatively, configure individual auth sub-blocks (`basic_auth`, `mtls_auth`, `oauth_mtls_auth`, `oauth_key_auth`)
+using the corresponding fields from the service key JSON. The `service_key` shorthand is preferred as it eliminates
+manual field mapping and handles all authentication types automatically.

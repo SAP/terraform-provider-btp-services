@@ -1,0 +1,86 @@
+package passwords
+
+import (
+	"context"
+
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	credstoremodels "github.com/SAP/terraform-provider-btp-services/internal/credstore/models"
+)
+
+type passwordResourceModel struct {
+	ID         types.String `tfsdk:"id"`
+	Name       types.String `tfsdk:"name"`
+	Username   types.String `tfsdk:"username"`
+	Value      types.String `tfsdk:"value"`
+	Status     types.String `tfsdk:"status"`
+	ModifiedAt types.String `tfsdk:"modified_at"`
+}
+
+func passwordResourceValueFrom(v credstoremodels.PasswordCredential) passwordResourceModel {
+	return passwordResourceModel{
+		ID:         types.StringValue(v.Name),
+		Name:       types.StringValue(v.Name),
+		Username:   types.StringValue(v.Username),
+		Value:      types.StringValue(v.Value),
+		Status:     types.StringValue(v.Status),
+		ModifiedAt: types.StringValue(v.ModifiedAt),
+	}
+}
+
+func (m passwordResourceModel) toCreateRequest() credstoremodels.CreatePasswordRequest {
+	return credstoremodels.CreatePasswordRequest{
+		Name:     m.Name.ValueString(),
+		Username: m.Username.ValueString(),
+		Value:    m.Value.ValueString(),
+		Status:   m.Status.ValueString(),
+	}
+}
+
+// passwordDSModel is used by the single-credential data source.
+type passwordDSModel struct {
+	Name       types.String `tfsdk:"name"`
+	Username   types.String `tfsdk:"username"`
+	Value      types.String `tfsdk:"value"`
+	Status     types.String `tfsdk:"status"`
+	ModifiedAt types.String `tfsdk:"modified_at"`
+}
+
+func passwordDSValueFrom(v credstoremodels.PasswordCredential) passwordDSModel {
+	return passwordDSModel{
+		Name:       types.StringValue(v.Name),
+		Username:   types.StringValue(v.Username),
+		Value:      types.StringValue(v.Value),
+		Status:     types.StringValue(v.Status),
+		ModifiedAt: types.StringValue(v.ModifiedAt),
+	}
+}
+
+type credstoreListDSModel struct {
+	Values types.List `tfsdk:"values"`
+}
+
+var credstoreListItemType = types.ObjectType{
+	AttrTypes: map[string]attr.Type{
+		"name": types.StringType,
+	},
+}
+
+func credstoreListItemsFrom(ctx context.Context, items []credstoremodels.CredentialListItem) (types.List, diag.Diagnostics) {
+	objs := make([]attr.Value, len(items))
+	for i, item := range items {
+		obj, diags := types.ObjectValue(
+			credstoreListItemType.AttrTypes,
+			map[string]attr.Value{
+				"name": types.StringValue(item.Name),
+			},
+		)
+		if diags.HasError() {
+			return types.ListNull(credstoreListItemType), diags
+		}
+		objs[i] = obj
+	}
+	return types.ListValue(credstoreListItemType, objs)
+}

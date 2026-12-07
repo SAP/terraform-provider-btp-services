@@ -1,4 +1,4 @@
-package credstoreprovider
+package keys
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 
 	credstoreclient "github.com/SAP/terraform-provider-btp-services/internal/credstore/client"
@@ -14,25 +15,25 @@ import (
 	"github.com/SAP/terraform-provider-btp-services/internal/shared"
 )
 
-var _ resource.Resource = &passwordResource{}
-var _ resource.ResourceWithConfigure = &passwordResource{}
-var _ resource.ResourceWithImportState = &passwordResource{}
+var _ resource.Resource = &keyResource{}
+var _ resource.ResourceWithConfigure = &keyResource{}
+var _ resource.ResourceWithImportState = &keyResource{}
 
-func NewPasswordResource() resource.Resource {
-	return &passwordResource{}
+func NewKeyResource() resource.Resource {
+	return &keyResource{}
 }
 
-type passwordResource struct {
+type keyResource struct {
 	cli *credstoreclient.CredstoreClientFacade
 }
 
-func (r *passwordResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
-	resp.TypeName = fmt.Sprintf("%s_credstore_password", req.ProviderTypeName)
+func (r *keyResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = fmt.Sprintf("%s_credstore_key", req.ProviderTypeName)
 }
 
-func (r *passwordResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+func (r *keyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Manages a password credential in the SAP BTP Credential Store.",
+		MarkdownDescription: "Manages a key credential in the SAP BTP Credential Store. The value must be base64 encoded.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				MarkdownDescription: "Unique identifier assigned by the API.",
@@ -48,14 +49,16 @@ func (r *passwordResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 					stringplanmodifier.RequiresReplace(),
 				},
 			},
-			"username": schema.StringAttribute{
-				MarkdownDescription: "Username associated with the password credential.",
-				Required:            true,
-			},
 			"value": schema.StringAttribute{
-				MarkdownDescription: "The password value. Stored in Terraform state as a sensitive value.",
+				MarkdownDescription: "The key value as a base64 encoded string. Stored in Terraform state as a sensitive value.",
 				Required:            true,
 				Sensitive:           true,
+			},
+			"status": schema.StringAttribute{
+				MarkdownDescription: "Credential status: `\"enabled\"` or `\"disabled\"`. Defaults to `\"enabled\"`.",
+				Optional:            true,
+				Computed:            true,
+				Default:             stringdefault.StaticString("enabled"),
 			},
 			"modified_at": schema.StringAttribute{
 				MarkdownDescription: "Timestamp of the last modification (set by the API).",
@@ -65,7 +68,7 @@ func (r *passwordResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 	}
 }
 
-func (r *passwordResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+func (r *keyResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
 	if req.ProviderData == nil {
 		return
 	}
@@ -87,21 +90,20 @@ func (r *passwordResource) Configure(_ context.Context, req resource.ConfigureRe
 	r.cli = clients.Credstore
 }
 
-func (r *passwordResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
-	var plan passwordResourceModel
+func (r *keyResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var plan keyResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	result, err := r.cli.Passwords.Create(ctx, plan.toCreateRequest())
+	result, err := r.cli.Keys.Create(ctx, plan.toCreateRequest())
 	if err != nil {
-		resp.Diagnostics.AddError("Error Creating Password Credential", err.Error())
+		resp.Diagnostics.AddError("Error Creating Key Credential", err.Error())
 		return
 	}
 
-	// API returns the value on create — preserve from plan if API response is empty.
-	state := passwordResourceValueFrom(*result)
+	state := keyResourceValueFrom(*result)
 	if state.Value.ValueString() == "" {
 		state.Value = plan.Value
 	}
@@ -109,25 +111,24 @@ func (r *passwordResource) Create(ctx context.Context, req resource.CreateReques
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
 
-func (r *passwordResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
-	var state passwordResourceModel
+func (r *keyResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+	var state keyResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	result, err := r.cli.Passwords.Get(ctx, state.Name.ValueString())
+	result, err := r.cli.Keys.Get(ctx, state.Name.ValueString())
 	if err != nil {
 		if credstoremodels.IsNotFound(err) {
 			resp.State.RemoveResource(ctx)
 			return
 		}
-		resp.Diagnostics.AddError("Error Reading Password Credential", err.Error())
+		resp.Diagnostics.AddError("Error Reading Key Credential", err.Error())
 		return
 	}
 
-	updated := passwordResourceValueFrom(*result)
-	// Preserve prior state value if API returns empty (e.g. value was not changed).
+	updated := keyResourceValueFrom(*result)
 	if updated.Value.ValueString() == "" {
 		updated.Value = state.Value
 	}
@@ -135,20 +136,20 @@ func (r *passwordResource) Read(ctx context.Context, req resource.ReadRequest, r
 	resp.Diagnostics.Append(resp.State.Set(ctx, updated)...)
 }
 
-func (r *passwordResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan passwordResourceModel
+func (r *keyResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var plan keyResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	result, err := r.cli.Passwords.Update(ctx, plan.toCreateRequest())
+	result, err := r.cli.Keys.Update(ctx, plan.toCreateRequest())
 	if err != nil {
-		resp.Diagnostics.AddError("Error Updating Password Credential", err.Error())
+		resp.Diagnostics.AddError("Error Updating Key Credential", err.Error())
 		return
 	}
 
-	updated := passwordResourceValueFrom(*result)
+	updated := keyResourceValueFrom(*result)
 	if updated.Value.ValueString() == "" {
 		updated.Value = plan.Value
 	}
@@ -156,25 +157,25 @@ func (r *passwordResource) Update(ctx context.Context, req resource.UpdateReques
 	resp.Diagnostics.Append(resp.State.Set(ctx, updated)...)
 }
 
-func (r *passwordResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
-	var state passwordResourceModel
+func (r *keyResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var state keyResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	if err := r.cli.Passwords.Delete(ctx, state.Name.ValueString()); err != nil {
+	if err := r.cli.Keys.Delete(ctx, state.Name.ValueString()); err != nil {
 		if !credstoremodels.IsNotFound(err) {
-			resp.Diagnostics.AddError("Error Deleting Password Credential", err.Error())
+			resp.Diagnostics.AddError("Error Deleting Key Credential", err.Error())
 		}
 	}
 }
 
-func (r *passwordResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	result, err := r.cli.Passwords.Get(ctx, req.ID)
+func (r *keyResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	result, err := r.cli.Keys.Get(ctx, req.ID)
 	if err != nil {
-		resp.Diagnostics.AddError("Error Importing Password Credential", err.Error())
+		resp.Diagnostics.AddError("Error Importing Key Credential", err.Error())
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, passwordResourceValueFrom(*result))...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, keyResourceValueFrom(*result))...)
 }
