@@ -449,7 +449,7 @@ func encryptJWE(plaintext []byte, key any) ([]byte, error) {
 
 // decryptJWE decrypts a compact JWE token using the provided private key.
 func decryptJWE(ciphertext []byte, key crypto.Decrypter) ([]byte, error) {
-	enc, err := jose.ParseEncrypted(
+	enc, err := jose.ParseEncryptedCompact(
 		string(ciphertext),
 		[]jose.KeyAlgorithm{jose.RSA_OAEP, jose.RSA_OAEP_256},
 		[]jose.ContentEncryption{jose.A128GCM, jose.A256GCM, jose.A128CBC_HS256, jose.A256CBC_HS512},
