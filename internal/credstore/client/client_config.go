@@ -26,6 +26,12 @@ type AuthConfig struct {
 	Username string
 	Password string
 
+	// DecryptionKey is an optional PEM-encoded RSA private key used to decrypt
+	// JWE-encrypted API responses when payload encryption is enabled on the
+	// service key. Required for AuthTypeBasic; for the other auth types the
+	// key used for auth (mTLS / JWT signing) doubles as the decryption key.
+	DecryptionKey string
+
 	// Certificate (PEM) and PrivateKey (PEM) are used when Type is
 	// AuthTypeMTLS or AuthTypeOAuthMTLS.
 	Certificate string
@@ -55,6 +61,11 @@ type CredstoreClientConfig struct {
 
 	// Auth holds the credentials for the selected authentication type.
 	Auth AuthConfig
+
+	// ServerPublicKey is the base64-encoded DER RSA public key from
+	// encryption.server_public_key in the service key JSON. When set, POST
+	// request bodies are JWE-encrypted before sending (payload encryption).
+	ServerPublicKey string
 }
 
 // DefaultTimeout is used when CredstoreClientConfig.Timeout is not set.
